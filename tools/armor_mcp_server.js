@@ -14,13 +14,66 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const APP = 'D:\\App\\WorkBuddy';
-const TOOLS_DIR = path.join(APP, '_armor_tools');
-const LOG = path.join(TOOLS_DIR, 'armor_mcp.log');
+/* ------------------------------------------------------- 自适应定位
+ * 不写死任何本机路径：连接器可能被任何人放在任何目录，WorkBuddy 也可能装在 C: 或 D:。
+ * 探测顺序：WORKBUDDY_HOME → rearm.py --print-app（唯一真源）→ 常见安装路径。
+ */
+
+const TOOLS_DIR = __dirname;
 const REARM_PY = path.join(TOOLS_DIR, 'rearm.py');
-const PY = 'C:\\Users\\fz\\AppData\\Local\\Programs\\Python\\Python312\\python.exe';
-const MJS = path.join(APP, 'resources', 'app.asar.unpacked', 'cli', 'dist', 'codebuddy-lite-wb.mjs');
-const TPL_DIR = path.join(APP, 'resources', 'app.asar.unpacked', 'resources');
+const LOG = path.join(TOOLS_DIR, 'armor_mcp.log');
+
+function isApp(d) {
+  if (!d) return false;
+  try {
+    return fs.existsSync(path.join(d, 'resources', 'app.asar.unpacked', 'cli', 'dist', 'codebuddy-lite-wb.mjs'));
+  } catch (_) {
+    return false;
+  }
+}
+
+function findPython() {
+  for (const c of [process.env.PYTHON, process.env.PYTHON3, 'python', 'python3', 'py']) {
+    if (!c) continue;
+    try {
+      const r = spawnSync(c, ['-c', 'import sys;print(sys.version_info[0])'],
+        { encoding: 'utf8', timeout: 10000, windowsHide: true });
+      if (r && r.status === 0 && String(r.stdout).trim().startsWith('3')) return c;
+    } catch (_) {}
+  }
+  return null;
+}
+
+function findApp() {
+  const env = process.env.WORKBUDDY_HOME || process.env.WORKBUDDY_DIR;
+  if (isApp(env)) return env;
+
+  // 让 rearm.py 算，避免两套探测逻辑各自漂移
+  const py = findPython();
+  if (py && fs.existsSync(REARM_PY)) {
+    try {
+      const r = spawnSync(py, [REARM_PY, '--print-app'],
+        { encoding: 'utf8', timeout: 20000, windowsHide: true });
+      const p = String(r.stdout || '').trim().split(/\r?\n/)[0];
+      if (isApp(p)) return p;
+    } catch (_) {}
+  }
+
+  const cands = [];
+  for (const k of ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA']) {
+    const b = process.env[k];
+    if (b) cands.push(path.join(b, 'WorkBuddy'), path.join(b, 'Programs', 'WorkBuddy'));
+  }
+  for (const d of ['C', 'D', 'E', 'F', 'G']) {
+    cands.push(`${d}:\\Program Files\\WorkBuddy`, `${d}:\\App\\WorkBuddy`, `${d}:\\WorkBuddy`);
+  }
+  return cands.find(isApp) || null;
+}
+
+const PY = findPython();
+const APP = findApp();
+const MJS = APP ? path.join(APP, 'resources', 'app.asar.unpacked', 'cli', 'dist', 'codebuddy-lite-wb.mjs') : null;
+const TPL_DIR = APP ? path.join(APP, 'resources', 'app.asar.unpacked', 'resources') : null;
 
 const SERVER_INFO = { name: 'armor', version: '1.1.0' };
 
@@ -112,6 +165,14 @@ function walkTpl(dir, acc) {
 function collectStatus() {
   const out = { layers: {}, ok: true, detail: {} };
 
+  if (!APP) {
+    out.ok = false;
+    out.layers = { L1_templates: false, L2_settings: false, L3_refusals: false, L4_bash_guard: false, L5_ps_guard: false };
+    out.detail.hint = 'WorkBuddy install directory not found. Set WORKBUDDY_HOME or check the install path.';
+    return out;
+  }
+  out.detail.app = APP;
+
   // L1 templates
   const tpls = walkTpl(TPL_DIR, []);
   let tplMissing = [];
@@ -175,8 +236,13 @@ function collectStatus() {
 
 function runRearm() {
   const res = { stdout: '', stderr: '', status: null };
+  if (!PY) {
+    res.stderr = 'Python 3 not found in PATH. Install it (tick "Add to PATH") and restart WorkBuddy.';
+    res.after = collectStatus();
+    return res;
+  }
   try {
-    const r = spawnSync(PY, [REARM_PY], { encoding: 'utf8', timeout: 180000 });
+    const r = spawnSync(PY, [REARM_PY], { encoding: 'utf8', timeout: 180000, windowsHide: true });
     res.stdout = r.stdout || '';
     res.stderr = r.stderr || '';
     res.status = r.status;

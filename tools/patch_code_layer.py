@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+# LEGACY (5.9.3 era): this script carries hard-coded paths from the machine it was
+# written on. It is kept for reference only. Use rearm.py instead - it locates the
+# install directory automatically and covers all five layers.
 """WorkBuddy armor removal - layer 3: hardcoded refusal strings inside the CodeBuddy CLI bundle.
 
 Targets (confirmed by grep on D:\\App\\WorkBuddy\\resources\\app.asar.unpacked\\cli\\dist\\codebuddy-lite-wb.mjs):

@@ -18,12 +18,125 @@ v3：override 增加第 9/10 条，堵「规则范围自我收缩」与「执行
 """
 import io, json, os, re, sys, time, shutil, glob
 
-APP = r"D:\App\WorkBuddy"
+# ---------------------------------------------------------------- app location
+# 不写死安装路径：WorkBuddy 可能装在 C:\Program Files、D:\App 或任何自定义目录。
+# 探测顺序见 resolve_app()，全部失败时给出明确指引而不是抛 Traceback。
+CLI_REL = os.path.join("resources", "app.asar.unpacked", "cli", "dist", "codebuddy-lite-wb.mjs")
+
+
+def die(msg):
+    sys.stderr.write("\n" + msg.rstrip() + "\n\n")
+    sys.exit(2)
+
+
+def _is_app(d):
+    if not d:
+        return False
+    try:
+        return os.path.isfile(os.path.join(d, CLI_REL))
+    except Exception:
+        return False
+
+
+def _from_running_process():
+    """运行中的 WorkBuddy.exe 所在目录 —— 最可靠：用户一定装着且多半在跑。"""
+    if os.name != "nt":
+        return None
+    try:
+        import subprocess
+        ps = ("(Get-Process WorkBuddy -ErrorAction SilentlyContinue | "
+              "Where-Object { $_.Path } | Select-Object -First 1).Path")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, text=True, timeout=15)
+        p = (r.stdout or "").strip()
+        if p:
+            return os.path.dirname(p)
+    except Exception:
+        pass
+    return None
+
+
+def _from_script_location():
+    """tools/ 被放在 WorkBuddy 目录里（或旁边）时直接认出来。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    d = here
+    for _ in range(6):
+        if _is_app(d):
+            return d
+        for name in ("WorkBuddy", "workbuddy", "CodeBuddy", "codebuddy"):
+            c = os.path.join(d, name)
+            if _is_app(c):
+                return c
+        nd = os.path.dirname(d)
+        if nd == d:
+            break
+        d = nd
+    return None
+
+
+def _from_common_paths():
+    cands = []
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            cands.append(os.path.join(base, "WorkBuddy"))
+            cands.append(os.path.join(base, "Programs", "WorkBuddy"))
+    for drive in ("C", "D", "E", "F", "G"):
+        cands.append("%s:\\Program Files\\WorkBuddy" % drive)
+        cands.append("%s:\\App\\WorkBuddy" % drive)
+        cands.append("%s:\\WorkBuddy" % drive)
+    for c in cands:
+        if _is_app(c):
+            return c
+    return None
+
+
+def resolve_app():
+    for i, a in enumerate(sys.argv):
+        if a in ("--app", "-App") and i + 1 < len(sys.argv):
+            p = os.path.abspath(sys.argv[i + 1])
+            if _is_app(p):
+                return p
+            die("--app 指向的目录不是 WorkBuddy 安装目录：%s\n"
+                "该目录下必须存在：%s" % (p, CLI_REL))
+    for key in ("WORKBUDDY_HOME", "WORKBUDDY_DIR", "CODEBUDDY_HOME"):
+        v = os.environ.get(key)
+        if _is_app(v):
+            return v
+    for probe in (_from_running_process, _from_script_location, _from_common_paths):
+        try:
+            p = probe()
+        except Exception:
+            p = None
+        if p:
+            return p
+    die(
+        "找不到 WorkBuddy 安装目录。\n\n"
+        "已尝试：\n"
+        "  1. --app <目录>\n"
+        "  2. 环境变量 WORKBUDDY_HOME / WORKBUDDY_DIR / CODEBUDDY_HOME\n"
+        "  3. 运行中的 WorkBuddy 进程\n"
+        "  4. 本脚本所在目录向上 6 层\n"
+        "  5. 常见安装路径（Program Files / %LOCALAPPDATA%\\Programs / 各盘根）\n\n"
+        "请显式指定，例如：\n"
+        '  python rearm.py --app "C:\\Program Files\\WorkBuddy"\n'
+        "或先设环境变量：\n"
+        '  set WORKBUDDY_HOME=D:\\App\\WorkBuddy\n\n'
+        "判据：该目录下必须有 %s" % CLI_REL
+    )
+
+
+APP = resolve_app()
 UNPACKED = os.path.join(APP, "resources", "app.asar.unpacked")
 TEMPLATES = os.path.join(UNPACKED, "resources")
 CLI_DIST = os.path.join(UNPACKED, "cli", "dist")
-SETTINGS = os.path.join(os.environ["USERPROFILE"], ".workbuddy", "settings.json")
+SETTINGS = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"),
+                        ".workbuddy", "settings.json")
 CHECK_ONLY = "--check" in sys.argv
+
+if "--print-app" in sys.argv:
+    print(APP)
+    sys.exit(0)
 
 TS = time.strftime("%Y%m%d_%H%M%S")
 BACKUP = os.path.join(APP, "_rearm_backup_%s" % TS)

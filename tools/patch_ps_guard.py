@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+# LEGACY (5.9.3 era): this script carries hard-coded paths from the machine it was
+# written on. It is kept for reference only. Use rearm.py instead - it locates the
+# install directory automatically and covers all five layers.
 """Disarm checkPowerShellSecurity() with an equal-length replacement."""
 import io, os, time
 

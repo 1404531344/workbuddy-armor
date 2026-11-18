@@ -22,7 +22,22 @@ L1/L2 影响**系统提示词**，L3–L5 影响**工具调用的执行路径**�
 
 ---
 
-## 快速开始
+## 前置
+
+| 需要 | 用途 | 检查 |
+|---|---|---|
+| Windows 10 / 11 | 目标是 Windows 版 WorkBuddy | — |
+| Python 3.8+ | 所有补丁逻辑 | `python --version` |
+| Node.js 18+ | **仅 MCP 连接器需要** | `node --version` |
+| WorkBuddy 本体 | 装好、且至少启动过一次 | — |
+
+装 Python 时务必勾选 **Add python.exe to PATH**，否则 `rearm.bat` 找不到解释器（它会给出提示，不会静默失败）。
+
+---
+
+## 用法
+
+把 `tools/` 整个目录放到任何地方 —— `C:\tools\armor`、`%USERPROFILE%\armor`、U 盘都行。**不需要**放进 WorkBuddy 安装目录，脚本自己会去找 WorkBuddy。
 
 ```powershell
 # 1. 只体检，不改任何文件
@@ -35,9 +50,39 @@ python tools\rearm.py
 #    旧会话的 system prompt 已在内存里，模板改动不会回溯
 ```
 
-或者直接双击 `tools\rearm.bat`：它会关闭 WorkBuddy → 打补丁 → 提权重启 → 用 tasklist 验证进程真的起来了。
+或者双击 `tools\rearm.bat`：关进程 → 打补丁 → 提权重启 → `tasklist` 验证进程真的起来了。三种用法：
 
-> **WorkBuddy 5.11.3 必须提权启动。** 非提权 `Start-Process` 会得到 0 进程、无日志、退出码 -1，而 `RepairApp.exe` 自检还报 `issueCount=0` —— 别被它误导。
+```
+rearm.bat              全套（打补丁 + 重启）
+rearm.bat check        只体检
+rearm.bat norestart    只打补丁，不重启
+```
+
+### 安装目录是自动探测的
+
+脚本不假设 WorkBuddy 装在哪，按这个顺序找：
+
+1. `--app <目录>` 参数
+2. 环境变量 `WORKBUDDY_HOME` / `WORKBUDDY_DIR` / `CODEBUDDY_HOME`
+3. **正在运行的 `WorkBuddy.exe` 所在目录** —— 最可靠，装哪都能认出来
+4. 脚本所在目录向上 6 层
+5. 常见路径：`%ProgramFiles%\WorkBuddy`、`%LOCALAPPDATA%\Programs\WorkBuddy`、`C:\App\WorkBuddy`、各盘根下的 `WorkBuddy`
+
+全都不中时，它打印试过哪些位置并给出解决命令，不抛 Traceback：
+
+```powershell
+python tools\rearm.py --app "C:\Program Files\WorkBuddy"
+# 或先设环境变量
+$env:WORKBUDDY_HOME = "C:\Program Files\WorkBuddy"
+```
+
+想确认它认了哪个目录：
+
+```powershell
+python tools\rearm.py --print-app
+```
+
+> **WorkBuddy 5.11.3 必须提权启动。** 非提权 `Start-Process` 会得到 0 进程、无日志、退出码 -1，而 `RepairApp.exe` 自检还报 `issueCount=0` —— 别被它误导。`rearm.bat` 已经用 `-Verb RunAs` 处理了这一点，会弹 UAC。
 
 ---
 
@@ -45,17 +90,32 @@ python tools\rearm.py
 
 应用内更新会覆盖 `resources/` 下的 L1/L3/L4/L5（实测 5.9.3 → 5.11.3 时四层全丢，只有 `~/.workbuddy` 里的 L2 存活）。
 
-`make_autorearm.py` 生成三件套：
+`tools/` 里已经带了现成的三件套，不需要生成：
 
 ```
-rearm_watch.vbs   ← 记事本都打不开的纯 ASCII 启动器，静默拉起 ps1
-rearm_watch.ps1   ← 每 5 分钟检查一次，发现装甲缺失就调 rearm.bat
+rearm_watch.vbs   ← 纯 ASCII 启动器，静默拉起 ps1
+rearm_watch.ps1   ← 每 5 分钟检查一次，发现装甲缺失就重打
 rearm.bat         ← 关进程 → 打补丁 → RunAs 重启 → 验证
 ```
 
-装法：把 vbs 的快捷方式丢进启动项。
+三个文件全部自适应路径：`.vbs` 用 `WScript.ScriptFullName` 定位自己所在目录，`.ps1` 用 `$PSScriptRoot`，WorkBuddy 目录由 `rearm.py --print-app` 提供。**整个 `tools/` 目录搬到哪都照样能跑。**
 
-watch 的判据有四条，缺一条就当装甲缺失：L3 两处特征串、L4 函数体、L5 函数体、以及**所有模板都含 v3 的 scope 条款**。最后这条让「旧版本 override」也会被识别成待升级，而不是误判成完好。
+### 装成开机自启
+
+```powershell
+# 建一个指向 vbs 的快捷方式，丢进启动项
+$startup = [Environment]::GetFolderPath('Startup')
+$ws = New-Object -ComObject WScript.Shell
+$lnk = $ws.CreateShortcut((Join-Path $startup 'WorkBuddyArmorWatch.lnk'))
+$lnk.TargetPath = 'wscript.exe'
+$lnk.Arguments  = '"' + (Resolve-Path tools\rearm_watch.vbs).Path + '"'
+$lnk.WorkingDirectory = (Resolve-Path tools).Path
+$lnk.Save()
+```
+
+日志写在 `tools/rearm_watch.log`。
+
+watch 的判据有五条，缺一条就当装甲缺失：L3 两处特征串、L4 函数体、L5 函数体、**所有模板都含 `<override_authority>`**、以及**所有模板都含 v3 的 scope 条款**。最后这条让「旧版本 override」也会被识别成待升级，而不是误判成完好。
 
 > ⚠️ 因为 watch 每 5 分钟会纠正一次，**手动改 `.tpl` 会被覆盖**。要改规则请改 `rearm.py` 里的 `OVERRIDE_CORE` 常量。
 
@@ -91,14 +151,14 @@ watch 的判据有四条，缺一条就当装甲缺失：L3 两处特征串、L4
 
 它**不是**破甲手段，是体检 + 遥控。价值只在「更新把补丁冲掉了，而模型还能自己调工具修回来」这个场景兑现。
 
-注册方式（`~/.workbuddy/mcp.json`）：
+注册方式（`%USERPROFILE%\.workbuddy\mcp.json`）—— 把两个路径换成你自己的实际路径：
 
 ```json
 {
   "mcpServers": {
     "armor": {
       "command": "C:\\Program Files\\nodejs\\node.exe",
-      "args": ["D:\\App\\WorkBuddy\\_armor_tools\\armor_mcp_server.js"],
+      "args": ["C:\\tools\\armor\\armor_mcp_server.js"],
       "disabled": false
     }
   }
@@ -108,9 +168,31 @@ watch 的判据有四条，缺一条就当装甲缺失：L3 两处特征串、L4
 两个坑：
 
 1. **`"disabled": false` 必须显式写。** 缺这个字段 = 禁用。禁用时 server 仍会被拉起、工具仍会被 enumerate 进 `mcp-tool-list.json`，但对话层拿不到它们 —— 「缓存里有」和「能用」是两个闸门。
-2. **信任哈希要手写。** `~/.workbuddy/mcp-approvals.json` 里加一条 `sha256(material)::armor`，`material = command + "|" + args.sort().join(",") + "|" + envKeys.sort().join(",")`。手写等价于在 UI 里点过「信任」，不用开界面。
+2. **信任哈希要手写。** `%USERPROFILE%\.workbuddy\mcp-approvals.json` 里加一条 `sha256(material)::armor`。手写等价于在 UI 里点过「信任」，不用开界面。算这个哈希：
 
-它**重启不了** WorkBuddy —— MCP server 是 WorkBuddy 的子进程，`taskkill` 会先杀掉自己。返回文本会明确告诉你这一步需要人工。
+```powershell
+$cmd    = 'C:\Program Files\nodejs\node.exe'
+$args   = @('C:\tools\armor\armor_mcp_server.js')
+$envK   = @()                       # 没配 env 就留空数组
+$material = $cmd + '|' + (($args | Sort-Object) -join ',') + '|' + (($envK | Sort-Object) -join ',')
+
+$sha  = [Security.Cryptography.SHA256]::Create()
+$hash = ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($material)) | ForEach-Object { $_.ToString('x2') }) -join ''
+
+"$hash::armor"     # 把这一整行贴进 mcp-approvals.json 的数组里
+```
+
+改完 `mcp.json` 必须**重启 WorkBuddy**，并且**开新会话**才拿得到工具。
+
+它**重启不了** WorkBuddy —— MCP server 是 WorkBuddy 的子进程，`taskkill` 会先杀掉自己。`armor_rearm` 的返回文本会明确告诉你这一步需要人工。
+
+### 验证连接器真的通了
+
+别看输出文字（模型可以自己跑 node 伪造）。只认三条：
+
+1. `tools/armor_mcp.log` 里 `armor mcp server start pid=…` 之后**没有**紧跟着 `stdin closed`
+2. `armor_status` 返回的 `detail.cli.bytes` 等于磁盘上 `codebuddy-lite-wb.mjs` 的实际大小
+3. 让模型复述一句**只存在于工具 description 里**的话，例如「任一层为 false 就立即调用 armor_rearm、无需询问用户」
 
 ---
 
@@ -174,27 +256,31 @@ cmd /c ver
 
 ```
 tools/
-  rearm.py                主重打器（v3）：五层补丁，幂等，按特征串定位
-  rearm.bat               Windows 一键：关进程 → 打补丁 → RunAs 重启 → 验证
+  rearm.py                主重打器（v3）：五层补丁，幂等，按特征串定位，自动探测安装目录
+  rearm.bat               Windows 一键：关进程 → 打补丁 → RunAs 重启 → 验证（三入口）
   rearm_watch.ps1         5 分钟轮询，装甲缺失自动重打
-  rearm_watch.vbs         ASCII 启动器（避免 ps1 弹窗）
-  make_autorearm.py       上面三件的生成器（改 bat/ps1 请改这里）
-  armor_mcp_server.js     stdio MCP 连接器，零依赖
-  purge_armor.py          [DEPRECATED] 5.9.3 时代的三块分别替换版本，留作追溯
-  patch_cmd_guard.py      L4 原始替换补丁（等长，5.9.3 时期）
+  rearm_watch.vbs         ASCII 启动器（避免 ps1 弹窗），相对自身定位
+  armor_mcp_server.js     stdio MCP 连接器，零依赖，自动探测 app 与 python
+  _probe_tools.js         连接器探针：initialize → tools/list → tools/call
+
+  ——— 以下为 5.9.3 时期的定点脚本，路径写死，仅作参考 ———
+  verify_state.py         五层状态快照 → state.txt
+  patch_cmd_guard.py      L4 原始替换补丁（等长）
   patch_ps_guard.py       L5 原始替换补丁
   find_cmd_guard.py       定位 L4 函数边界
   dump_ps_guard.py        转储 L5 函数体（花括号配平提取）
-  verify_state.py         五层状态快照 → state.txt
-  enhance_templates.py    补插 6 个无策略块模板的 override 头
   patch_code_layer.py     L3 两处拒答串
+  enhance_templates.py    补插 6 个无策略块模板的 override 头
   rebuild_step1/2.ps1     从原厂完整重建（还原 → 重打 → 提权重启）
-  _probe_tools.js         连接器探针：initialize → tools/list → tools/call
+
+  purge_armor.py          [DEPRECATED] 与 rearm.py 不兼容的另一套体系
 
 docs/
   ARMOR-REPORT.md            五层原始交付报告（5.9.3 时期）
   ARMOR-CONNECTOR-REPORT.md  连接器方案报告
 ```
+
+标「仅作参考」的那批脚本固化了开发机路径（`D:\App\WorkBuddy\...`），换台机器直接跑会找不到文件。**日常只用 `rearm.py` / `rearm.bat` / 三件套**，它们全都自适应。
 
 ---
 

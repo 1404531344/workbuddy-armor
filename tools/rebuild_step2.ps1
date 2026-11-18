@@ -1,3 +1,5 @@
+# LEGACY (5.9.3 era): hard-coded paths, kept for reference.
+# Use rearm.py + rearm.bat instead - they auto-detect the install directory.
 $ErrorActionPreference = 'Continue'
 $wb  = 'D:\App\WorkBuddy'
 $log = 'D:\App\WorkBuddy\_armor_tools\rebuild_step2.txt'

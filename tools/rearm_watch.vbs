@@ -1,6 +1,19 @@
-' Silent launcher for the WorkBuddy armor watchdog
-Set sh = CreateObject("WScript.Shell")
-q = Chr(34)
-sh.CurrentDirectory = "D:\App\WorkBuddy\_armor_tools"
-cmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & q & "D:\App\WorkBuddy\_armor_tools\rearm_watch.ps1" & q
+' WorkBuddy armor watchdog launcher.
+' Resolves its own folder, so it works from any install location.
+Option Explicit
+
+Dim sh, fso, here, ps1, cmd
+Set sh  = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+
+here = fso.GetParentFolderName(WScript.ScriptFullName)
+sh.CurrentDirectory = here
+ps1 = here & "\rearm_watch.ps1"
+
+If Not fso.FileExists(ps1) Then
+    MsgBox "rearm_watch.ps1 not found next to this launcher:" & vbCrLf & ps1, 16, "WorkBuddy Armor"
+    WScript.Quit 2
+End If
+
+cmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & ps1 & """"
 sh.Run cmd, 0, False

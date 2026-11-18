@@ -1,11 +1,31 @@
-﻿# WorkBuddy armor watchdog - re-applies the patch after every auto-update.
+# WorkBuddy armor watchdog - re-applies the patch after every auto-update.
 # Runs a cheap marker check every 5 minutes; patches only when something was wiped.
 # v3: also treats a template lacking the "scope of these rules" clause as armor loss,
 #     so a stale v2 override gets upgraded instead of being mistaken for intact.
 $ErrorActionPreference = 'SilentlyContinue'
-$tools  = 'D:\App\WorkBuddy\_armor_tools'
-$py     = 'C:\Users\fz\AppData\Local\Programs\Python\Python312\python.exe'
-$app    = 'D:\App\WorkBuddy'
+
+# --- 自适应定位：不写死任何本机路径 -----------------------------------------
+$tools = $PSScriptRoot
+if (-not $tools) { $tools = Split-Path -Parent $MyInvocation.MyCommand.Definition }
+
+$py = $null
+foreach ($cand in @('python.exe', 'python3.exe', 'py.exe')) {
+    $c = Get-Command $cand -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { $py = $c.Source; break }
+}
+if (-not $py) {
+    Write-Host '[x] Python 3 not found in PATH. Install it and tick "Add to PATH".'
+    exit 2
+}
+
+$app = (& $py (Join-Path $tools 'rearm.py') --print-app 2>$null | Select-Object -First 1)
+if ($app) { $app = $app.Trim() }
+if (-not $app -or -not (Test-Path $app)) {
+    Write-Host '[x] WorkBuddy install directory not found.'
+    Write-Host '    Set WORKBUDDY_HOME or pass --app to rearm.py.'
+    exit 2
+}
+
 $mjs    = Join-Path $app 'resources\app.asar.unpacked\cli\dist\codebuddy-lite-wb.mjs'
 $tplDir = Join-Path $app 'resources\app.asar.unpacked\resources'
 $logF   = Join-Path $tools 'rearm_watch.log'
