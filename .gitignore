@@ -1,0 +1,33 @@
+# 备份目录（rearm.py 每次真跑都会生成，含原厂文件）
+_rearm_backup_*/
+_armor_backup_*/
+
+# 运行时日志
+*.log
+
+# 探针/转储输出（含目标文件片段，体积大且随版本变化）
+cmd_guard.txt
+ps_guard_dump.txt
+state.txt
+probe.txt
+db_probe.txt
+why_probe.txt
+asar_probe*.txt
+approvals_dump.txt
+_armor_hash.txt
+rearm_report.json
+*_patch.txt
+
+# 截图
+*.png
+
+# 旧版备份（如需追溯，见 git 历史）
+*.bak-*
+
+# Python
+__pycache__/
+*.pyc
+
+# 系统
+Thumbs.db
+desktop.ini

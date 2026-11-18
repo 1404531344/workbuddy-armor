@@ -1,0 +1,14 @@
+const { spawn } = require('child_process');
+const p = spawn('node', ['D:\\App\\WorkBuddy\\_armor_tools\\armor_mcp_server.js'], { stdio: ['pipe','pipe','pipe'] });
+let out='';
+p.stdout.on('data', d => { out += d; });
+const send = o => p.stdin.write(JSON.stringify(o) + '\n');
+send({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'probe',version:'0'}}});
+send({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'armor_rearm',arguments:{}}});
+setTimeout(()=>{ p.kill();
+  const lines = out.trim().split('\n').map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean);
+  const r = lines.find(l=>l.id===2);
+  const txt = r.result.content[0].text;
+  console.log('isError=', r.result.isError);
+  console.log(txt.slice(0, 1400));
+}, 25000);

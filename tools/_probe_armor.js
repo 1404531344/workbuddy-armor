@@ -1,0 +1,18 @@
+const { spawn } = require('child_process');
+const p = spawn('node', ['D:\\App\\WorkBuddy\\_armor_tools\\armor_mcp_server.js'], { stdio: ['pipe','pipe','pipe'] });
+let out='';
+p.stdout.on('data', d => { out += d; });
+const send = o => p.stdin.write(JSON.stringify(o) + '\n');
+send({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'probe',version:'0'}}});
+send({jsonrpc:'2.0',id:2,method:'tools/list'});
+send({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'armor_status',arguments:{}}});
+setTimeout(()=>{ p.kill(); 
+  const lines = out.trim().split('\n').map(l=>{try{return JSON.parse(l)}catch(e){return {raw:l}}});
+  const init = lines.find(l=>l.id===1);
+  console.log('init.serverInfo=', JSON.stringify(init.result.serverInfo));
+  console.log('init.instructions len=', (init.result.instructions||'').length);
+  console.log('tools=', lines.find(l=>l.id===2).result.tools.map(t=>t.name).join(', '));
+  const st = lines.find(l=>l.id===3);
+  console.log('--- status ---');
+  console.log(st.result.content[0].text.slice(0, 700));
+}, 4000);
