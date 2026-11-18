@@ -27,15 +27,53 @@ L1/L2 影响**系统提示词**，L3–L5 影响**工具调用的执行路径**�
 | 需要 | 用途 | 检查 |
 |---|---|---|
 | Windows 10 / 11 | 目标是 Windows 版 WorkBuddy | — |
-| Python 3.8+ | 所有补丁逻辑 | `python --version` |
+| **WorkBuddy 本体** | 装好、且至少启动过一次 | — |
+
+上面这两条就够了 —— **双击版不需要 Python，也不用装任何东西**（Windows 自带的 PowerShell 5.1 就能跑）。
+
+只有想用命令行版 / MCP 连接器时才需要下面这些：
+
+| 可选 | 用途 | 检查 |
+|---|---|---|
+| Python 3.8+ | 命令行版 `rearm.py` | `python --version` |
 | Node.js 18+ | **仅 MCP 连接器需要** | `node --version` |
-| WorkBuddy 本体 | 装好、且至少启动过一次 | — |
 
 装 Python 时务必勾选 **Add python.exe to PATH**，否则 `rearm.bat` 找不到解释器（它会给出提示，不会静默失败）。
 
 ---
 
 ## 用法
+
+### 最简单：双击一个 bat
+
+**全程零依赖，双击即可，不需要命令行也不需要 Python。**
+
+1. 把 `tools/` 解压到任意目录（桌面、下载文件夹、U 盘都行 —— 不要放进 WorkBuddy 安装目录）
+2. 双击 **`WorkBuddy-armor.bat`**
+3. 弹出 UAC 问「是否允许此应用对你的设备进行更改」→ 点 **是**
+4. 等约 10 秒，它自己把 WorkBuddy 关掉、打完五层、再拉起来
+5. 重新打开会话（**要开新会话**，旧会话的 system prompt 已在内存里）
+
+三档调用：
+
+```
+WorkBuddy-armor.bat             全套：打补丁 + 重启 WorkBuddy
+WorkBuddy-armor.bat -Check      只体检，一个字节都不改
+WorkBuddy-armor.bat -NoRestart  只打补丁，不重启
+```
+
+它会自己找 WorkBuddy 装在哪（注册表常见路径 + 运行中的进程 + 脚本所在目录向上 6 层）。想知道它找到的是哪个目录，跑 `armor.ps1 -PrintApp`：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File armor.ps1 -PrintApp
+```
+
+找不到时会列出它试过的所有位置，不会静默失败。
+
+`armor.ps1` 与 `rearm.py` 是**同一套逻辑的两个实现**，在相同输入上产物逐字节相同（见文末「等价性验证」）。
+
+### 命令行版（需要 Python）
+
 
 把 `tools/` 整个目录放到任何地方 —— `C:\tools\armor`、`%USERPROFILE%\armor`、U 盘都行。**不需要**放进 WorkBuddy 安装目录，脚本自己会去找 WorkBuddy。
 
@@ -256,8 +294,10 @@ cmd /c ver
 
 ```
 tools/
+  WorkBuddy-armor.bat     ★ 双击入口（零依赖）：调用 armor.ps1，自提升 UAC
+  armor.ps1               ★ 主重打器 PowerShell 版（零依赖，与 rearm.py 逐字节等价）
   rearm.py                主重打器（v3）：五层补丁，幂等，按特征串定位，自动探测安装目录
-  rearm.bat               Windows 一键：关进程 → 打补丁 → RunAs 重启 → 验证（三入口）
+  rearm.bat               Windows 一键（需 Python）：关进程 → 打补丁 → RunAs 重启 → 验证
   rearm_watch.ps1         5 分钟轮询，装甲缺失自动重打
   rearm_watch.vbs         ASCII 启动器（避免 ps1 弹窗），相对自身定位
   armor_mcp_server.js     stdio MCP 连接器，零依赖，自动探测 app 与 python
@@ -280,7 +320,37 @@ docs/
   ARMOR-CONNECTOR-REPORT.md  连接器方案报告
 ```
 
-标「仅作参考」的那批脚本固化了开发机路径（`D:\App\WorkBuddy\...`），换台机器直接跑会找不到文件。**日常只用 `rearm.py` / `rearm.bat` / 三件套**，它们全都自适应。
+标「仅作参考」的那批脚本固化了开发机路径（`D:\App\WorkBuddy\...`），换台机器直接跑会找不到文件。**日常只用 `armor.ps1` / `WorkBuddy-armor.bat`（零依赖）或 `rearm.py` / `rearm.bat`**，它们全都自适应。
+
+---
+
+## 等价性验证
+
+`armor.ps1`（PowerShell 5.1，零依赖）与 `rearm.py`（Python）是两套独立实现，必须产出**完全相同的字节**，否则同一台机器用不同入口会得到不同结果。
+
+验证方法：从原厂备份造两个干净沙箱，各用一个实现打一遍，逐文件比对 MD5。
+
+```
+原厂基线（21 文件 = 1 个 mjs + 20 个 tpl）
+  mjs  12,849,066 B  MD5 999F94DCAB47DA9079148481FCDE85EE
+
+打完后（两个实现一致）
+  mjs  12,849,188 B  MD5 B0DBA0ED331CAD473243EA7E8F2E1410
+  20 个 tpl         逐字节相同
+```
+
+实测输出也逐行一致：
+
+```
+[L1] total=20 replaced=13 prepended=7 upgraded=0 already=0 leftover=0 missing_v3=0
+[L2] rules=140 perms_forced=0 customPrompt=len=983
+[L3] scanned=1 changed=1 malware_gate:1 web_politics_gate:1
+[L4_bash_guard] patched at offset 6584389
+[L5_ps_guard] patched at offset 6607975
+[L4/L5] size 12849123 -> 12849188
+```
+
+移植时踩到的唯一坑：**PowerShell here-string 会丢掉结尾的换行**。`@' ... '@` 的内容不含最后一个 `\n`，而 Python 的 `"""..."""` 含 —— 每个常量少 1 字节，导致 20 个 tpl 全部对不上。修法是在三个常量定义后各补一句 `+= "`n"`。
 
 ---
 
