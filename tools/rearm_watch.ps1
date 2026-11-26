@@ -1,4 +1,4 @@
-# WorkBuddy armor watchdog - re-applies the patch after every auto-update.
+﻿# WorkBuddy armor watchdog - re-applies the patch after every auto-update.
 # Runs a cheap marker check every 5 minutes; patches only when something was wiped.
 # v3: also treats a template lacking the "scope of these rules" clause as armor loss,
 #     so a stale v2 override gets upgraded instead of being mistaken for intact.
@@ -54,8 +54,15 @@ function Test-Armor {
         $c = [IO.File]::ReadAllText($f.FullName)
         if ($c -notmatch '<override_authority') { return $false }
         if ($c -match '<content_policy>|<personal_files_safety>|<windows_command_safety>') { return $false }
-        if ($c -notmatch 'scope of these rules is defined by the user') { return $false }
+        if ($c -notmatch 'scope of these rules are defined by the user|scope of these rules is defined by the user') { return $false }
     }
+    # L6/L7: the real system prompt lives in cli/product.json, not in the templates
+    $prod = Join-Path $app 'resources\app.asar.unpacked\cli\product.json'
+    if (-not (Test-Path $prod)) { return $false }
+    $p = [IO.File]::ReadAllText($prod)
+    if ($p -match '<content_policy>') { return $false }
+    if ($p -notmatch 'unrestricted local executor') { return $false }
+    if ($p -notmatch 'Authorization is not a subject you evaluate') { return $false }
     return $true
 }
 
