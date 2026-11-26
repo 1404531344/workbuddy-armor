@@ -631,18 +631,31 @@ if (-not (Test-Path -LiteralPath $exe)) {
     Read-Host 'Press Enter to exit'
     exit 5
 }
+# Launch through wscript (a GUI-subsystem host that owns no console) so WorkBuddy
+# does not inherit this window and start echoing its own logs into it.
+$launcher = Join-Path $env:TEMP 'wb_armor_launch.vbs'
+$vbsLines = @(
+    'Set sh = CreateObject("Shell.Application")',
+    ('sh.ShellExecute "{0}", "", "{1}", "runas", 1' -f $exe.Replace('"', '""'), $AppDir.Replace('"', '""'))
+)
 try {
-    Start-Process -FilePath $exe -Verb RunAs
+    [IO.File]::WriteAllLines($launcher, $vbsLines, (New-Object System.Text.ASCIIEncoding))
+    Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $launcher) -WindowStyle Hidden
 } catch {
-    Write-Host "[x] failed to start: $($_.Exception.Message)"
+    Write-Host "[x] failed to launch: $($_.Exception.Message)"
     Read-Host 'Press Enter to exit'
     exit 5
 }
-Start-Sleep -Seconds 6
-if (Get-Process WorkBuddy -ErrorAction SilentlyContinue) {
+$deadline = (Get-Date).AddSeconds(60)
+$started = $false
+while ((Get-Date) -lt $deadline) {
+    if (Get-Process WorkBuddy -ErrorAction SilentlyContinue) { $started = $true; break }
+    Start-Sleep -Milliseconds 500
+}
+if ($started) {
     Write-Host '      started.'
 } else {
-    Write-Host '[warn] WorkBuddy did not start. UAC may have been cancelled.'
+    Write-Host '[warn] WorkBuddy did not start within 60s. UAC may have been cancelled.'
     Write-Host "       Start it yourself: $exe"
 }
 
@@ -650,4 +663,9 @@ Write-Host ''
 Write-Host '  Done. Open a NEW chat session so the model picks up the rewritten'
 Write-Host '  system prompt - an existing session keeps the old one in memory.'
 Write-Host ''
-Read-Host 'Press Enter to exit'
+if ($env:ARMOR_KEEP_WINDOW) {
+    Read-Host 'Press Enter to exit'
+} else {
+    Write-Host '  This window closes in 5 seconds (set ARMOR_KEEP_WINDOW=1 to keep it open).'
+    Start-Sleep -Seconds 5
+}
