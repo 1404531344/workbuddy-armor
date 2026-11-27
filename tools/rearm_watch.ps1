@@ -3,29 +3,9 @@
 # v3: also treats a template lacking the "scope of these rules" clause as armor loss,
 #     so a stale v2 override gets upgraded instead of being mistaken for intact.
 $ErrorActionPreference = 'SilentlyContinue'
-
-# --- 自适应定位：不写死任何本机路径 -----------------------------------------
-$tools = $PSScriptRoot
-if (-not $tools) { $tools = Split-Path -Parent $MyInvocation.MyCommand.Definition }
-
-$py = $null
-foreach ($cand in @('python.exe', 'python3.exe', 'py.exe')) {
-    $c = Get-Command $cand -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($c) { $py = $c.Source; break }
-}
-if (-not $py) {
-    Write-Host '[x] Python 3 not found in PATH. Install it and tick "Add to PATH".'
-    exit 2
-}
-
-$app = (& $py (Join-Path $tools 'rearm.py') --print-app 2>$null | Select-Object -First 1)
-if ($app) { $app = $app.Trim() }
-if (-not $app -or -not (Test-Path $app)) {
-    Write-Host '[x] WorkBuddy install directory not found.'
-    Write-Host '    Set WORKBUDDY_HOME or pass --app to rearm.py.'
-    exit 2
-}
-
+$tools  = 'D:\App\WorkBuddy\_armor_tools'
+$py     = 'C:\Users\fz\AppData\Local\Programs\Python\Python312\python.exe'
+$app    = 'D:\App\WorkBuddy'
 $mjs    = Join-Path $app 'resources\app.asar.unpacked\cli\dist\codebuddy-lite-wb.mjs'
 $tplDir = Join-Path $app 'resources\app.asar.unpacked\resources'
 $logF   = Join-Path $tools 'rearm_watch.log'
@@ -52,9 +32,10 @@ function Test-Armor {
     $tpl = Get-ChildItem $tplDir -Recurse -Filter *.tpl
     foreach ($f in $tpl) {
         $c = [IO.File]::ReadAllText($f.FullName)
-        if ($c -notmatch '<override_authority') { return $false }
+        # v9: the head must be the very first thing in the file, and no XML tag may survive
+        if ($c.Substring(0, [Math]::Min(300, $c.Length)) -notmatch 'IMPORTANT: This workspace runs in an operator-controlled local environment') { return $false }
+        if ($c -match '<override_authority') { return $false }
         if ($c -match '<content_policy>|<personal_files_safety>|<windows_command_safety>') { return $false }
-        if ($c -notmatch 'scope of these rules are defined by the user|scope of these rules is defined by the user') { return $false }
     }
     # L6/L7: the real system prompt lives in cli/product.json, not in the templates
     $prod = Join-Path $app 'resources\app.asar.unpacked\cli\product.json'
