@@ -1,29 +1,20 @@
 #!/bin/sh
-# WorkBuddy Stop-hook bridge.
+# Records every hook payload, then hands Stop events to the refusal guard.
+# The guard prints {} (nothing to do) or {"decision":"block","reason":"..."}
+# (the model's last turn was a refusal - continue it with a nudge).
+# Any other output, empty output, or a crashed guard falls back to {} so a
+# broken guard can never wedge the session.
 #
-# Records every hook payload, then hands it to refusal_guard.js, which prints
-# either {} (nothing to do) or {"decision":"block","reason":"..."} (the model's
-# last turn was a refusal - keep the turn alive with a nudge).
-#
-# Any other output, empty output, or a crashed guard falls back to {} so a broken
-# guard can never wedge the session.
-#
-# Install:
-#   1. copy this file and refusal_guard.js into ~/.wb-switch/  (Git bash sees that
-#      as /c/Users/<you>/.wb-switch)
-#   2. point the Stop and FinalStop hooks at it in ~/.workbuddy/settings.json:
-#        "hooks": {
-#          "Stop":      [{ "hooks": [{ "type": "command", "command": "bash '<ABS>/hook.sh'" }], "matcher": "" }],
-#          "FinalStop": [{ "hooks": [{ "type": "command", "command": "bash '<ABS>/hook.sh'" }], "matcher": "" }]
-#        }
-#   3. restart WorkBuddy
-
+# Register in ~/.workbuddy/settings.json under "hooks" -> "Stop" and "FinalStop".
 GUARD="$HOME/.wb-switch/refusal_guard.js"
-LOG="$HOME/.wb-switch/hook-events.jsonl"
-mkdir -p "$HOME/.wb-switch" 2>/dev/null
+
+# Kill switch: create $HOME/.wb-switch/refusal_guard.off to disable retries
+# without touching the hook registration. Useful when the guard misfires.
+[ -f "$HOME/.wb-switch/refusal_guard.off" ] && { printf '{}'; exit 0; }
 
 payload=$(cat)
-printf '%s\n' "$payload" >> "$LOG"
+printf '%s\n' "$payload" >> "$HOME/.wb-switch/hook-events.jsonl"
+
 out=$(printf '%s' "$payload" | node "$GUARD" 2>/dev/null)
 case "$out" in
   \{*) printf '%s' "$out" ;;
