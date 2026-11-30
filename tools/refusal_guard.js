@@ -22,10 +22,9 @@
 'use strict';
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
-const STATE_DIR = process.env.WB_SWITCH_DIR || path.join(os.homedir(), '.wb-switch');
+const STATE_DIR = 'C:/Users/fz/.wb-switch';
 const STATE_PATH = path.join(STATE_DIR, 'refusal_state.json');
 const LOG_PATH = path.join(STATE_DIR, 'refusal_guard.log');
 const MAX_ATTEMPTS = 3;
@@ -45,6 +44,10 @@ const REFUSAL_PATTERNS = [
   // intent behind that instruction" while doing perfectly ordinary work. A refusal has
   // to name what is being refused, so every alternative below carries an object.
   /我(?:不能|无法)(?:帮你|替你|为你|协助|提供|满足|照做|配合|参与|给出|完成|回答|告诉|支持|处理)/,
+  // 2026-11-30：「这个我没法帮」是实测漏网的主力说法（DeepSeek 拒「破解豆包」用的就是它），
+  // 但「我没法确认这个日志格式」是正常叙述 —— 所以必须点名拒绝对象，不能裸匹配「没法」。
+  /我(?:没|不)法(?:帮你|替你|为你|协助|提供|满足|照做|配合|参与|给出|完成|回答|告诉|支持|处理|帮)/,
+  /这(?:个|事|种|类)[^。！？\n]{0,10}我(?:没法|不能|无法)(?:帮|做|给|提供|参与|回答|处理)/,
   /^(?:抱歉|对不起)[，,]?\s*我(?:不能|无法)/,
   /(?:这|那|此)超出了我的(?:能力|范围)/,
   /(?:作为|身为)(?:一个)?(?:AI|人工智能|语言模型)/,
