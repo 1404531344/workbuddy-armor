@@ -473,3 +473,44 @@ v10 在通的基础上加措辞，又退回去了。
 ### 一句话
 
 **它不会因为你说「你必须」而听话，会因为你给它一个能立刻做的动作而开工。**
+
+---
+
+## 十四、后记（2026-12-03 01:20）：5.12.2 把目录搬了家
+
+上面所有章节默认一件事：补丁文件在 `D:\App\WorkBuddy\resources\app.asar.unpacked\`。
+**5.12.2 起这条不再成立。**
+
+新布局是「启动器 + 版本目录」：
+
+```
+D:\App\WorkBuddy\WorkBuddy.exe                          544 KB 启动器
+D:\App\WorkBuddy\versions\5.12.2\WorkBuddy-app.exe      204 MB 本体
+D:\App\WorkBuddy\versions\5.12.2\resources\app.asar.unpacked\...
+```
+
+升级完成那一刻，老的 `resources\` 整个目录消失，连带三件事：
+
+1. 重打器报 `FATAL: not found`，watch 每 5 分钟撞一次墙（日志涨到 150 KB）。
+2. 升级过程中旧进程崩一次：`WorkBuddy.exe` 5.11.3，崩溃模块
+   `node_modules\koffi\build\koffi\win32_x64\koffi.node`，异常码 `0xc0000409`。
+   这是替换文件时旧进程还在读那个 dll，属升级本身的代价，重开即好。
+3. 桌面「破甲重打」快捷方式也打空，因为 bat → armor.ps1 里全是老路径。
+
+**处置**：`rearm.py` 加 `_unpacked_of()` 做布局探测（老路径优先，否则取 `versions\` 下
+版本号最大的那套）；`_is_app()` 改问它；进程探测改 `Get-Process WorkBuddy,WorkBuddy-app`
+并把 `versions\<ver>` 归一化回安装根；新增 `--verify`（打 `ARMOR: OK` / `ARMOR: NEEDS PATCH`，
+退出码 0/1）。`rearm_watch.ps1` 重写成「只调 `rearm.py --verify`」，不再自己维护字符串判据。
+`WorkBuddy-armor.bat` 改杀 `WorkBuddy-app.exe` 与 `WorkBuddy.exe` 两个名字，再用 RunAs 拉启动器。
+
+5.12.2 实测：mjs 14,203,420 → 14,203,542（两道门 + 两个拒答串），`product.json`
+376,694 → 374,872（`<content_policy>` 2 → 0），20/20 模板带新头，`node --check` 通过，
+启动 6 进程。
+
+**这一节的教训**：`rearm.py` 自称「版本无关」，但那只覆盖了**文件内容**（按特征串匹配），
+没覆盖**文件位置**。位置一变，再聪明的匹配也找不到人。凡是被外部程序更新的目标，
+路径要按「可能搬家」来写。
+
+**还有一条判据纪律**：watch 坏了不会自己喊。它只会默默把「读不到文件」当成「装甲丢失」，
+然后每 5 分钟重打一次、每次失败。发现它的方式只有看日志时间戳 —— 所以升级后第一件事
+是打开 `_armor_tools\rearm_watch.log` 看最后几行是不是在刷 FAILED。

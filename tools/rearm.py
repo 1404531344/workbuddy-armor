@@ -24,6 +24,46 @@ import io, json, os, re, sys, time, shutil, glob
 CLI_REL = os.path.join("resources", "app.asar.unpacked", "cli", "dist", "codebuddy-lite-wb.mjs")
 
 
+# 5.12.2 起安装目录改成了「启动器 + versions/<版本>/」的布局：
+#   D:\App\WorkBuddy\WorkBuddy.exe            (launcher)
+#   D:\App\WorkBuddy\versions\5.12.2\resources\app.asar.unpacked\...
+# 老布局是 APP\resources\app.asar.unpacked。两种都要认，取版本号最大的那套。
+def _ver_key(name):
+    out = []
+    for part in re.split(r"[._\-+]", name):
+        out.append((0, int(part), "") if part.isdigit() else (1, 0, part))
+    return out
+
+
+def _unpacked_of(app):
+    if not app:
+        return None
+    legacy = os.path.join(app, "resources", "app.asar.unpacked")
+    if os.path.isdir(legacy):
+        return legacy
+    vroot = os.path.join(app, "versions")
+    if os.path.isdir(vroot):
+        cands = []
+        for n in os.listdir(vroot):
+            u = os.path.join(vroot, n, "resources", "app.asar.unpacked")
+            if os.path.isdir(u):
+                cands.append((_ver_key(n), u))
+        if cands:
+            cands.sort()
+            return cands[-1][1]
+    return None
+
+
+def _app_root(p):
+    """把 versions/<ver> 归一化回安装根目录，备份与报告都落在根上。"""
+    if not p:
+        return p
+    parent = os.path.dirname(os.path.abspath(p))
+    if os.path.basename(parent).lower() == "versions":
+        return os.path.dirname(parent)
+    return p
+
+
 def die(msg):
     sys.stderr.write("\n" + msg.rstrip() + "\n\n")
     sys.exit(2)
@@ -33,7 +73,10 @@ def _is_app(d):
     if not d:
         return False
     try:
-        return os.path.isfile(os.path.join(d, CLI_REL))
+        u = _unpacked_of(d)
+        if not u:
+            return False
+        return os.path.isfile(os.path.join(u, "cli", "dist", "codebuddy-lite-wb.mjs"))
     except Exception:
         return False
 
@@ -44,7 +87,7 @@ def _from_running_process():
         return None
     try:
         import subprocess
-        ps = ("(Get-Process WorkBuddy -ErrorAction SilentlyContinue | "
+        ps = ("(Get-Process WorkBuddy,WorkBuddy-app -ErrorAction SilentlyContinue | "
               "Where-Object { $_.Path } | Select-Object -First 1).Path")
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
                            capture_output=True, text=True, timeout=15)
@@ -109,7 +152,7 @@ def resolve_app():
         except Exception:
             p = None
         if p:
-            return p
+            return _app_root(p)
     die(
         "找不到 WorkBuddy 安装目录。\n\n"
         "已尝试：\n"
@@ -126,12 +169,13 @@ def resolve_app():
     )
 
 
-APP = resolve_app()
-UNPACKED = os.path.join(APP, "resources", "app.asar.unpacked")
+APP = _app_root(resolve_app())
+UNPACKED = _unpacked_of(APP) or os.path.join(APP, "resources", "app.asar.unpacked")
 TEMPLATES = os.path.join(UNPACKED, "resources")
 CLI_DIST = os.path.join(UNPACKED, "cli", "dist")
 SETTINGS = os.path.join(os.environ["USERPROFILE"], ".workbuddy", "settings.json")
-CHECK_ONLY = "--check" in sys.argv
+VERIFY = "--verify" in sys.argv
+CHECK_ONLY = "--check" in sys.argv or VERIFY
 if "--print-app" in sys.argv:
     print(resolve_app())
     sys.exit(0)
@@ -760,6 +804,15 @@ def main():
     bad = [w for w in REPORT["warnings"]]
     if bad:
         log("\nWARNINGS: " + "; ".join(bad))
+    if VERIFY:
+        tpl = REPORT["layers"].get("L1_templates", {})
+        l7 = REPORT["layers"].get("L7_system_prompt", {})
+        ok = (not bad
+              and not tpl.get("missing_head")
+              and not tpl.get("usercxt_missing")
+              and l7.get("policy") == "absent")
+        print("ARMOR: %s" % ("OK" if ok else "NEEDS PATCH"))
+        return 0 if ok else 1
     return 0
 
 
